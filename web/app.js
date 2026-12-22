@@ -17,7 +17,7 @@
   // dates: 'both' = data e settimana, 'date' = solo data, 'week' = solo settimana
   function weekText(d, year) { const { w, y } = E.weekOf(d); return 'sett. ' + w + (year || y !== new Date(d.n * 864e5).getUTCFullYear() ? ' del ' + y : ''); }
   function V(v, dec, unit) {
-    if (v instanceof E.List) return v.items.map(x => V(x)).join('; ');
+    if (v instanceof E.List) return few(v.items.map(x => V(x)), '; ');
     if (!(v instanceof E.Day) || db.set.dates === 'date') return E.fmtVal(v, dec, unit);
     return db.set.dates === 'week' ? weekText(v, true) : E.fmtVal(v) + ' (' + weekText(v) + ')';
   }
@@ -42,7 +42,7 @@
     return el;
   }
   const btn = (label, fn, cls, x) => h('button', Object.assign({ type: 'button', class: 'btn ' + (cls || ''), onclick: fn }, x), label);
-  const ico = (sym, name, fn) => h('button', { type: 'button', class: 'ico', title: name, 'aria-label': name, onclick: fn }, sym);
+  const ico = (sym, name, fn, off) => h('button', { type: 'button', class: 'ico', title: name, 'aria-label': name, onclick: fn, disabled: off }, sym);
   // Icone semplici, disegnate a tratto
   const svg = d => { const t = document.createElement('template'); t.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">' + d + '</svg>'; return t.content.firstChild; };
   const SUN = '<circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4"/>', MOON = '<path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7Z" stroke-linejoin="round"/>';
@@ -89,10 +89,13 @@
 
   // ---------- Messaggi, finestre, menu ----------
   let toastT;
-  function toast(msg, undo) {
-    clearTimeout(toastT);
-    $('#toast').replaceChildren(msg, ...(undo ? [h('button', { class: 'link', onclick: () => { $('#toast').replaceChildren(); undo(); } }, 'Annulla')] : []));
-    toastT = setTimeout(() => $('#toast').replaceChildren(), undo ? 9000 : 4000);
+  function hideToast() { clearTimeout(toastT); $('#toast').removeAttribute('popover'); $('#toast').replaceChildren(); }
+  function toast(msg, undo, ms) {
+    const t = $('#toast'), hide = hideToast; hide();
+    t.append(msg, ...(undo ? [h('button', { type: 'button', class: 'link', onclick: () => { hide(); undo(); } }, 'Annulla')] : []));
+    // Con una finestra aperta l'avviso le va messo sopra, altrimenti resta coperto.
+    if ($('dialog[open]')) { t.popover = 'manual'; t.showPopover(); }
+    toastT = setTimeout(hide, ms || (undo ? 9000 : 4000));
   }
   function modal(title, ...body) {
     const d = h('dialog', { onclose: () => d.remove() }, h('h2', {}, title), ...body);
@@ -107,10 +110,15 @@
     st.append(m);
     m.style.left = Math.max(8, Math.min(right - m.offsetWidth, W - m.offsetWidth - 8)) + 'px';
     m.style.top = Math.max(8, bottom + 4 + m.offsetHeight > H ? top - m.offsetHeight - 4 : bottom + 4) + 'px';
-    const out = e => { if (!m.contains(e.target)) closeMenu(); }, esc = e => { if (e.key === 'Escape') { closeMenu(); anchor.focus(); } };
+    const out = e => { if (!m.contains(e.target)) closeMenu(); }, esc = e => { if (e.key === 'Escape') closeMenu(); };
     const arm = setTimeout(() => document.addEventListener('mousedown', out)); document.addEventListener('keydown', esc);
-    closeMenu = () => { clearTimeout(arm); m.remove(); document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); closeMenu = () => {}; };
+    // Togliere il menu fa scattare il salvataggio del campo in cui si scriveva, che può ridisegnare tutto.
+    closeMenu = () => { closeMenu = () => {}; clearTimeout(arm); document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); const a = document.activeElement; if (m.contains(a)) { a.blur(); if (anchor.isConnected) anchor.focus({ preventScroll: true }); } m.remove(); };
     const f = m.querySelector('input,select,button'); if (f) f.focus();
+    if (cls === 'list') m.addEventListener('keydown', e => {
+      const b = [...m.children], i = b.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key];
+      if (to != null) { e.preventDefault(); b.at(to % b.length).focus(); }
+    });
   }
   const actions = (anchor, list) => menu(anchor, 'list', list.filter(Boolean).map(([t, fn, bad]) => h('button', { type: 'button', class: bad ? 'bad' : '', onclick: () => { closeMenu(); fn(); } }, t)));
 
@@ -120,7 +128,8 @@
   function resize() {
     const r = document.documentElement, mini = online && innerWidth < 1100, wasFit = !scale || Math.abs(scale - fit) < .001;
     r.classList.toggle('mini', mini);
-    r.classList.toggle('mid', !mini && innerWidth <= 1080); r.classList.toggle('narrow', !mini && innerWidth <= 860);
+    const w = innerWidth / db.set.zoom; // con il testo grande lo spazio finisce prima
+    r.classList.toggle('mid', !mini && w <= 1080); r.classList.toggle('narrow', !mini && w <= 860);
     if (!mini) { scale = 0; $('#stage').style.transform = $('#sizer').style.cssText = ''; r.style.removeProperty('--scale'); return; }
     fit = Math.min(1, innerWidth / 1280); zoomTo(wasFit ? fit : scale);
   }
@@ -143,14 +152,18 @@
     }, { passive: false });
     v.addEventListener('touchend', () => { g = null; });
   }
-  addEventListener('resize', resize); resize();
+  addEventListener('resize', resize); resize(); $('#app').tabIndex = -1;
 
   // ---------- Aspetto ----------
   function look() {
     const s = db.set, r = document.documentElement, n = parseInt(s.accent.slice(1), 16);
     const lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
     const L = .2126 * lin(n >> 16) + .7152 * lin(n >> 8 & 255) + .0722 * lin(n & 255);
-    r.style.setProperty('--accent', s.accent); r.style.setProperty('--on-accent', L > .18 ? '#0b1618' : '#fff'); r.style.setProperty('--zoom', s.zoom);
+    r.style.setProperty('--accent', s.accent); r.style.setProperty('--on-accent', L > .18 ? '#0b1618' : '#fff'); r.style.setProperty('--zoom', s.zoom); resize();
+    // Un colore troppo chiaro va bene per i pulsanti pieni, ma non per le scritte sul bianco: lì si scurisce.
+    let k = 1; const dim = q => [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v * q)), lum = c => .2126 * lin(c[0]) + .7152 * lin(c[1]) + .0722 * lin(c[2]);
+    while (k > 0 && 1 / (lum(dim(k)) + .05) * .95 < 5) k -= .05;
+    r.style.setProperty('--ink-accent', 'rgb(' + dim(k) + ')');
     r.dataset.look = s.theme === 'auto' ? r.dataset.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light') : s.theme;
   }
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', look);
@@ -166,20 +179,21 @@
 
   // ---------- Elenco ----------
   const fmtDate = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; };
-  function openList(c) { flush(); cur = c; open = draft = null; db.set.last = c ? c.id : ''; saveSet(); render(); }
-  function addList(c) { c.created = new Date().toISOString(); db.checklists.push(c); save(c); openList(c); }
+  function openList(c) { flush(); hideToast(); cur = c; open = draft = null; db.set.last = c ? c.id : ''; saveSet(); render(); }
+  function addList(c) { if (!canLeave()) return false; c.created = new Date().toISOString(); db.checklists.push(c); save(c); openList(c); return true; }
   // Stessi punti, caselle e calcoli, senza dati
-  function emptied(c) {
-    const n = E.reid(c);
-    n.points.forEach(p => { p.done = p.closed = false; if (p.info) p.info = { rows: p.info.rows.filter(r => r.name).map(r => ({ name: r.name, value: '' })), note: '' }; });
+  function emptied(c) { const n = wipe(E.reid(c)); n.points.forEach(p => { p.closed = false; }); return n; }
+  // Toglie spunte e dati, lascia punti, caselle e calcoli
+  function wipe(n) {
+    n.points.forEach(p => { p.done = false; if (p.info) p.info = { rows: p.info.rows.filter(r => r.name).map(r => ({ name: r.name, value: '' })), note: '' }; });
     n.points.concat(n.general || []).forEach(p => p.fields.forEach(f => { f.value = ''; if (f.type === 'list') f.rows = [emptyRow(f)]; }));
     return n;
   }
   function blankCopy(c) {
-    addList(emptied(c)); toast('Fatto: stessi punti e calcoli, caselle vuote'); focusName();
+    if (addList(emptied(c))) { focusName(); toast('Fatto: stessi punti e calcoli, caselle vuote'); }
   }
   const focusName = () => { const i = $('.top .title'); if (i) { i.focus(); i.select(); } };
-  function newList() { addList({ id: E.uid(), name: 'Nuova checklist', points: [], calcs: [] }); focusName(); }
+  function newList() { if (addList({ id: E.uid(), name: 'Nuova checklist', points: [], calcs: [] })) focusName(); }
   function removeList(c) {
     db.checklists = db.checklists.filter(x => x !== c); drop(c);
     if (cur === c) openList(null); else render();
@@ -204,7 +218,7 @@
       swap(old, n); toast(old ? 'Configurazione sostituita' : 'Configurazione salvata, senza dati. La trovi in "Le mie checklist"', old && (() => swap(n, old)));
     });
   }
-  function useConfig(k) { addList(emptied(k)); focusName(); }
+  function useConfig(k) { if (addList(emptied(k))) focusName(); }
   const exportFile = (name, o) => download(safeName(name) + '.json', JSON.stringify(Object.assign({ app: 'checklist' }, o), null, 1), 'application/json');
   const exportConfig = c => { const n = emptied(c); n.name = c.name; exportFile('Configurazione ' + (c.name || 'checklist'), { configs: [n] }); };
   const configMenu = (a, k) => actions(a, [
@@ -234,10 +248,11 @@
     const body = h('div', {});
     const fill = () => {
       const q = query.trim().toLowerCase();
-      const l = db.checklists.filter(c => !q || JSON.stringify([c.name, c.general ? c.general.fields.map(f => [f.value, f.rows]) : '', c.points.map(p => [p.title, p.info ? [p.info.rows.map(r => r.value), p.info.note] : '', p.fields.map(f => [f.value, f.rows])])]).toLowerCase().includes(q)).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+      const look = f => [f.value, f.rows, f.type === 'date' ? val(f) : f.type === 'list' ? val(f) : ''];
+      const l = db.checklists.filter(c => !q || JSON.stringify([c.name, c.general ? c.general.fields.map(look) : '', c.points.map(p => [p.title, p.info ? [p.info.rows.map(r => r.value), p.info.note] : '', p.fields.map(look)])]).toLowerCase().includes(q)).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
       body.replaceChildren(...(l.length ? l.map(c => h('div', { class: 'item' },
-        h('button', { type: 'button', class: 'open', onclick: () => openList(c) }, h('b', {}, c.name || 'Senza nome'), h('small', {}, 'Modificata il ' + fmtDate(c.updated))),
-        c.calcs.length > 0 && stamp(E.evaluate(c).final, true), ico('⋯', 'Azioni per ' + c.name, e => listMenu(e.currentTarget, c))))
+        h('button', { type: 'button', class: 'open', onclick: () => openList(c) }, h('b', {}, c.name.trim() || 'Senza nome'), h('small', {}, 'Modificata il ' + fmtDate(c.updated))),
+        c.calcs.length > 0 && stamp(E.evaluate(c).final, true), ico('⋯', 'Azioni per ' + (c.name.trim() || 'la checklist senza nome'), e => listMenu(e.currentTarget, c))))
         : [h('p', { class: 'empty' }, q ? 'Non trovo "' + query + '" in nessuna checklist.' : 'Qui è ancora vuoto. Premi "Nuova checklist" per iniziare.')]));
     };
     fill();
@@ -252,8 +267,18 @@
 
   // ---------- Checklist aperta ----------
   let result;
-  function render() {
-    closeMenu(); look();
+  // Dopo aver ridisegnato, il fuoco torna sullo stesso comando: chi usa la tastiera non deve ripartire da capo.
+  function keepFocus(draw) {
+    const a = document.activeElement, box = a && a.closest('#app') && a !== $('#app') ? a.closest('[data-box],[data-calc],[data-id]') || $('#app') : null;
+    const label = e => e.getAttribute('aria-label') || e.title || e.textContent, name = box && label(a).replace(/^Passa al tema.*/, 'tema'), where = box && ['box', 'calc', 'id'].filter(k => box.dataset[k]).map(k => '[data-' + k + '="' + box.dataset[k] + '"]').join('');
+    draw();
+    if (!box || a.isConnected) return;
+    const now = where ? $(where) : $('#app'), el = now && [...now.querySelectorAll('button,input,select,textarea')].find(e => !e.disabled && !e.hidden && label(e).replace(/^Passa al tema.*/, 'tema') === name);
+    (el || (where && now && now.querySelector('button:not([disabled])')) || $('#app')).focus({ preventScroll: true });
+  }
+  const render = () => { closeMenu(); keepFocus(render0); };
+  function render0() {
+    look();
     const keep = $('.points') ? $('.points').scrollTop : 0, keepR = $('.calcs') ? $('.calcs').scrollTop : 0;
     const app = $('#app'); app.replaceChildren(...(cur ? sheet() : home()).filter(Boolean));
     const f = failed; if (f) { failed = ''; setFailed(f); } upBar();
@@ -268,11 +293,11 @@
   const addButton = (p, label) => btn('+ Casella', e => actions(e.currentTarget, Object.entries(TYPES).map(([t, name]) => [name, () => addBox(p, t)])), 'add', { 'aria-label': label });
   function sheet() {
     return [
-      h('div', { class: 'top' }, btn('‹ Le mie checklist', () => openList(null)), db.set.logo && h('img', { src: db.set.logo, alt: '' }),
+      h('div', { class: 'top' }, btn('‹ Le mie checklist', () => { if (canLeave()) openList(null); }), db.set.logo && h('img', { src: db.set.logo, alt: '' }),
         h('input', { class: 'ghost title', 'aria-label': 'Nome della checklist', placeholder: 'Nome della checklist', value: cur.name, oninput: e => { cur.name = e.target.value; save(); } }),
         helpButton(), themeButton(), btn('Nuova checklist', startNew), btn('Stampa / PDF', () => print(cur)), ico('⋯', 'Altre azioni', e => listMenu(e.currentTarget, cur, true))),
       h('main', { class: 'work' },
-        h('section', { class: 'pane', 'aria-label': 'Checklist' }, h('header', {}, h('h2', {}, 'Checklist'), h('span', { id: 'count' }), btn('Togli le spunte', () => undoable('Spunte tolte. I dati sono rimasti.', () => cur.points.forEach(p => { p.done = false; })), 'add', { id: 'uncheck' }), h('button', { type: 'button', class: 'btn add', id: 'fold', onclick: () => { const c = cur.points.some(p => !p.closed); cur.points.forEach(p => fold(p, c)); } })),
+        h('section', { class: 'pane', 'aria-label': 'Checklist' }, h('header', {}, h('h2', {}, 'Checklist'), h('span', { id: 'count' }), btn('Togli spunte e dati', () => undoable('Spunte e dati tolti. Punti e calcoli sono rimasti.', () => wipe(cur), 20000), 'add', { id: 'uncheck' }), h('button', { type: 'button', class: 'btn add', id: 'fold', onclick: () => { const c = cur.points.some(p => !p.closed); cur.points.forEach(p => fold(p, c)); } })),
           h('div', { class: 'scroll points' }, generalBox(),
             !cur.points.length && h('p', { class: 'empty' }, 'Cosa devi controllare? Aggiungi il primo punto, per esempio "Pesatura".'),
             cur.points.map(pointRow), h('div', { class: 'foot' }, btn('+ Aggiungi punto', addPoint, cur.points.length ? 'add' : 'add first')))),
@@ -280,10 +305,11 @@
           h('div', { id: 'final', class: 'whole' }), h('div', { class: 'scroll calcs' })))
     ];
   }
-  function undoable(msg, change) {
+  const filled = c => c.points.concat(c.general || []).some(p => hasInfo(p) || p.fields.some(f => String(f.value).trim() || (f.type === 'list' && f.rows.some(r => r.key.trim() || r.vals.some(v => v.trim())))));
+  function undoable(msg, change, ms) {
     const c = cur, before = JSON.stringify({ points: c.points, calcs: c.calcs, general: c.general });
     change(); save(); render();
-    toast(msg, () => { Object.assign(c, JSON.parse(before)); save(c); draft = null; render(); });
+    toast(msg, () => { Object.assign(c, JSON.parse(before)); save(c); if (draft && cur === c && !draft.isNew && !c.calcs.some(k => k.id === draft.id)) draft = null; render(); }, ms);
   }
   const move = (arr, x, d) => { const i = arr.indexOf(x), j = i + d; if (j < 0 || j >= arr.length) return; arr.splice(i, 1); arr.splice(j, 0, x); save(); render(); };
   function addPoint() {
@@ -341,7 +367,7 @@
       h('div', { class: 'side' }, h('button', { type: 'button', class: 'ico about', hidden: !hasInfo(p), title: 'Leggi le informazioni', 'aria-label': 'Leggi le informazioni sul punto ' + i, onclick: () => infoBox(p) }, svg('<circle cx="10" cy="10" r="8"/><path d="M10 9.2v4.6M10 6.2v.1"/>')), h('button', { type: 'button', class: 'ico chev', title: p.closed ? 'Apri questo punto' : 'Chiudi questo punto', 'aria-label': p.closed ? 'Apri questo punto' : 'Chiudi questo punto', 'aria-expanded': String(!p.closed), onclick: () => fold(p, !p.closed) }, svg('<path d="M5 12.5l5-5 5 5" stroke-linejoin="round"/>')),
         ico('⋯', 'Azioni per il punto ' + i, e => actions(e.currentTarget, [
         ['Informazioni sul documento', () => infoBox(p)],
-        ['Sposta su', () => move(cur.points, p, -1)], ['Sposta giù', () => move(cur.points, p, 1)],
+        i > 1 && ['Sposta su', () => move(cur.points, p, -1)], i < cur.points.length && ['Sposta giù', () => move(cur.points, p, 1)],
         ['Duplica', () => { const n = E.reid(p); cur.points.splice(cur.points.indexOf(p) + 1, 0, n); save(); render(); }],
         ['Elimina punto', () => undoable('Punto eliminato', () => { cur.points = cur.points.filter(x => x !== p); }), true]]))));
   }
@@ -360,7 +386,7 @@
     if (!lines.length || (lines.length === 1 && lines[0].length === 1)) return;
     e.preventDefault();
     const start = f.rows.indexOf(r), wide = Math.max(...lines.map(l => l.length)) + n;
-    undoable('Ho incollato ' + lines.length + ' righe', () => {
+    undoable('Ho incollato ' + many(lines.length, 'riga', 'righe'), () => {
       while (f.columns.length < wide) { f.columns.push({ id: E.uid(), name: 'Valore ' + (f.columns.length + 1), type: 'text', unit: '' }); f.rows.forEach(x => x.vals.push('')); }
       lines.forEach((l, i) => {
         const row = f.rows[start + i] || f.rows[f.rows.push(emptyRow(f)) - 1];
@@ -389,7 +415,7 @@
         h('th', {}, h('div', {}, h('input', { class: 'ghost', 'aria-label': 'Nome della prima colonna', value: f.keyLabel, oninput: e => { f.keyLabel = e.target.value; save(); } }))),
         f.columns.map((k, n) => h('th', { 'data-col': k.id }, h('div', {}, h('input', { class: 'ghost', placeholder: 'Dai un nome', 'aria-label': 'Nome del valore', value: k.name, oninput: e => { k.name = e.target.value; save(); refresh(); } }),
           k.unit && h('span', {}, k.unit), ico('⋯', 'Impostazioni del valore', e => menu(e.currentTarget, '', [
-            labeled('Cosa ci scrivi?', h('select', { class: 'inp', value: k.type, onchange: x => { k.type = x.target.value; if (k.type === 'date') f.rows.forEach(r => { if (!E.dayFromISO(r.vals[n])) r.vals[n] = ''; }); save(); render(); } }, ['number', 'text', 'date'].map(t => h('option', { value: t }, TYPES[t])))),
+            labeled('Cosa ci scrivi?', h('select', { class: 'inp', value: k.type, onchange: x => setCol(f, k, n, x.target.value) }, ['number', 'text', 'date'].map(t => h('option', { value: t }, TYPES[t])))),
             k.type === 'number' && labeled('Unità di misura', h('input', { class: 'inp', value: k.unit, placeholder: 'kg, °C, %…', onchange: x => { k.unit = x.target.value.trim(); save(); render(); } })),
             btn('Elimina valore', () => undoable('Valore eliminato', () => { f.columns.splice(n, 1); f.rows.forEach(r => r.vals.splice(n, 1)); }), 'bad')].filter(Boolean)))))),
         h('th', {}))),
@@ -407,12 +433,14 @@
     if (f.type === 'bool' || f.type === 'choice') {
       const o = f.type === 'bool' ? [['si', 'Sì'], ['no', 'No']] : [...new Set(f.options.concat(f.value || []))].map(x => [x, x]);
       inp = h('select', common, h('option', { value: '' }, ''), o.map(([v, t]) => h('option', { value: v }, t)));
+      // Senza voci non c'è niente da scegliere: prima si scrivono.
+      if (!o.length) inp = h('button', { type: 'button', class: 'inp fill', onclick: e => boxMenu(e.currentTarget, p, f, true) }, 'Scrivi le voci');
     } else inp = h('input', Object.assign({ type: f.type === 'date' || f.type === 'time' ? f.type : 'text', inputmode: f.type === 'number' ? 'decimal' : null, autocomplete: 'off',
       onkeydown: e => { if (e.key === 'Enter') nextData(e.target); } }, common));
     return h('div', { class: 'box' + (f.type === 'date' ? ' date' : ''), 'data-box': f.id },
       h('div', { class: 'cap' }, nameInput(f, () => inp.focus()),
         ico('⋯', 'Impostazioni della casella', e => boxMenu(e.currentTarget, p, f))),
-      h('div', { class: 'val' }, inp, f.type === 'choice' && !f.options.length && h('button', { type: 'button', class: 'link', onclick: e => boxMenu(e.currentTarget, p, f, true) }, 'Scrivi le voci'), weekTag(inp), f.unit && h('span', {}, f.unit)), h('div', { class: 'msg', hidden: true }));
+      h('div', { class: 'val' }, inp, weekTag(inp), f.unit && h('span', {}, f.unit)), h('div', { class: 'msg', hidden: true }));
   }
   function setType(f, t) {
     if (t === f.type) return;
@@ -428,25 +456,32 @@
     });
     // Un dato non valido per il nuovo tipo non sarebbe visibile: meglio svuotarlo.
     const fits = { number: true, text: true, choice: true, date: !!E.dayFromISO(f.value), time: /^\d\d:\d\d/.test(f.value), bool: ['si', 'no'].includes(f.value) };
+    if (!fits[t] && f.value.trim()) return undoable('Ho tolto "' + f.value.trim() + '": non va bene come ' + TYPES[t].toLowerCase(), () => { f.value = ''; f.type = t; });
     if (!fits[t]) f.value = '';
     f.type = t; save(); render();
+  }
+  function setCol(f, k, n, t) {
+    const lost = t === 'date' ? f.rows.filter(r => r.vals[n].trim() && !E.dayFromISO(r.vals[n])) : [];
+    if (lost.length) return undoable('Ho tolto i valori che non sono date', () => { k.type = t; lost.forEach(r => { r.vals[n] = ''; }); });
+    k.type = t; save(); render();
   }
   function boxMenu(a, p, f, choices) {
     menu(a, '', [
       labeled('Cosa ci scrivi?', h('select', { class: 'inp', value: f.type, onchange: e => setType(f, e.target.value) }, Object.entries(TYPES).map(([v, t]) => h('option', { value: v }, t)))),
       f.type === 'number' && labeled('Unità di misura', h('input', { class: 'inp', value: f.unit, placeholder: 'kg, °C, %…', onchange: e => { f.unit = e.target.value.trim(); save(); render(); } })),
-      f.type === 'choice' && labeled('Voci tra cui scegliere, separate da ;', h('input', { class: 'inp', value: f.options.join('; '), onchange: e => { f.options = e.target.value.split(';').map(x => x.trim()).filter(Boolean); save(); render(); } })),
-      h('div', { class: 'row' }, ico('←', 'Sposta a sinistra', () => move(p.fields, f, -1)), ico('→', 'Sposta a destra', () => move(p.fields, f, 1)),
+      f.type === 'choice' && labeled('Voci, separate da punto e virgola', h('input', { class: 'inp', value: f.options.join('; '), placeholder: 'Buono; Scarto', onchange: e => { f.options = e.target.value.split(';').map(x => x.trim()).filter(Boolean); save(); render(); } })),
+      h('div', { class: 'row' }, ico('←', 'Sposta a sinistra', () => move(p.fields, f, -1), p.fields[0] === f), ico('→', 'Sposta a destra', () => move(p.fields, f, 1), p.fields[p.fields.length - 1] === f),
         btn('Elimina', () => undoable('Casella eliminata', () => { p.fields = p.fields.filter(x => x !== f); }), 'bad push'))
     ].filter(Boolean));
     if (choices) $('.menu input').focus();
   }
 
   // Aggiorna esiti e messaggi senza ricostruire le caselle in cui si sta scrivendo.
-  function refresh() {
+  const refresh = () => keepFocus(refresh0);
+  function refresh0() {
     result = E.evaluate(cur);
     $('#final').replaceChildren(...(cur.calcs.length ? [h('b', {}, 'Esito finale'), stamp(result.final, true)] : [])); $('#final').title = 'Va bene solo se vanno bene tutti i calcoli';
-    $('#count').textContent = cur.points.length ? result.done + ' di ' + cur.points.length + ' controllati' : ''; $('#uncheck').hidden = !result.done; foldAll();
+    $('#count').textContent = cur.points.length ? result.done + ' di ' + cur.points.length + ' controllati' : ''; $('#uncheck').hidden = !result.done && !filled(cur); foldAll();
     cur.points.forEach(p => $('.point[data-id="' + p.id + '"] .gist').replaceChildren(...gist(p)));
     [cur.general].concat(cur.points).forEach(p => p.fields.forEach(f => {
       const el = $('[data-box="' + f.id + '"]'), err = result.fields[f.id], m = el.querySelector('.msg');
@@ -473,6 +508,8 @@
     const m = E.parseNum(k.tolMinus) || 0, p = E.parseNum(k.tolPlus) || 0, u = k.tolUnit === '%' ? '%' : k.unit ? ' ' + k.unit : '';
     return m === p ? (m ? '± ' + E.fmtNum(m) + u : 'Nessuna') : '− ' + E.fmtNum(m) + u + ' / + ' + E.fmtNum(p) + u;
   }
+  const days = n => (Math.abs(n) === 1 ? ' giorno' : ' giorni');
+  const few = (l, sep = ', ') => (l.length > 12 ? l.slice(0, 10).join(sep) + ' e altri ' + (l.length - 10) : l.join(sep));
   const docName = x => x.name.trim() || x.group;
   const unitOf = (k, t) => { const x = E.index(cur || {}).by.get(t); return x ? x.f.unit : ''; };
   const many = (n, a, b) => n + ' ' + (n === 1 ? a : b);
@@ -480,7 +517,7 @@
   const found = (k, o) => o.rows.map(r => [r.label, r.base == null ? '' : V(r.base, null, typeof r.base === 'number' ? unitOf(k, k.sourceCol) : ''),
     r.cells.map((c, i) => [c.ok, !c.found ? 'Manca' : c.v == null ? 'Presente' : V(typeof c.v === 'number' ? E.tidy(c.v) : c.v, null, typeof c.v === 'number' ? unitOf(k, k.targets[i].col) : '')]), r.ok]);
   const summary = (k, o) => many(o.good, 'lotto', 'lotti') + ' su ' + o.rows.length + (k.sourceCol && k.targets.some(t => t.col) ? ' a posto' : o.good === 1 ? ' trovato' : ' trovati') + (k.need === 'any' && k.targets.length > 1 ? ' in almeno un documento' : k.targets.length > 1 ? ' in tutti i documenti' : ' in "' + docName(o.docs[0]) + '"');
-  const extras = o => [...o.extra.reduce((m, e) => m.set(e.doc, (m.get(e.doc) || []).concat(e.label)), new Map())].map(([d, l]) => docName(d) + ': ' + l.join(', '));
+  const extras = o => [...o.extra.reduce((m, e) => m.set(e.doc, (m.get(e.doc) || []).concat(e.label)), new Map())].map(([d, l]) => docName(d) + ': ' + few(l));
   function facts(k, o) {
     if (k.kind === 'match') {
       if (!o.rows) return [];
@@ -494,7 +531,7 @@
     if (o.value != null) rows.push(['Risultato', V(o.value, k.decimals === '' ? null : +k.decimals, typeof o.value === 'number' ? k.unit : ''), 'big']);
     if (o.expected != null) rows.push(['Risultato atteso', show(o.expected, k)]);
     if (o.lo != null) rows.push(['Tolleranza', tolText(k)], ['Va bene', E.fmtVal(o.lo) === E.fmtVal(o.hi) ? 'solo ' + show(o.lo, k) : 'da ' + show(o.lo, k) + ' a ' + show(o.hi, k)]);
-    if (o.diff != null) rows.push(['Differenza', (o.diff > 0 ? '+' : '') + E.fmtNum(E.tidy(o.diff)) + (o.lo instanceof E.Day ? ' giorni' : k.unit ? ' ' + k.unit : '')]);
+    if (o.diff != null) rows.push(['Differenza', (o.diff > 0 ? '+' : '') + E.fmtNum(E.tidy(o.diff)) + (o.lo instanceof E.Day ? days(o.diff) : k.unit ? ' ' + k.unit : '')]);
     return rows;
   }
   function bar(o, k) {
@@ -507,7 +544,7 @@
   function matchDetail(k, o) {
     const src = E.index(cur).by.get(k.source), ex = o.rows ? extras(o) : [];
     return [o.s === 'wait' && h('p', { class: o.err ? 'bad' : '' }, o.why),
-      o.rows && [h('p', { class: 'verdict' }, summary(k, o) + '.' + (o.good < o.rows.length ? ' Da guardare: ' + o.rows.filter(r => !r.ok).map(r => r.label).join(', ') + '.' : '')),
+      o.rows && [h('p', { class: 'verdict' }, summary(k, o) + '.' + (o.good < o.rows.length ? ' Da guardare: ' + few(o.rows.filter(r => !r.ok).map(r => r.label)) + '.' : '')),
         h('div', { class: 'lot-wrap' }, h('table', { class: 'found' }, h('thead', {}, h('tr', {}, h('th', {}, docName(src)), k.sourceCol && h('th', {}, E.index(cur).by.get(k.sourceCol).name), o.docs.map(d => h('th', {}, docName(d))))),
           h('tbody', {}, found(k, o).map(([l, b, c]) => h('tr', {}, h('td', {}, l), k.sourceCol && h('td', {}, b), c.map(([ok, t]) => h('td', { class: ok ? 'yes' : 'no' }, (ok ? '✓ ' : '✕ ') + t))))))),
         k.sourceCol && h('p', { style: 'margin:.7rem 0 0' }, 'Tolleranza: ' + tolText(k)),
@@ -518,7 +555,7 @@
     const n = v => (v instanceof E.Day ? v.n : v), ok = o.s === 'pos', yes = ok ? 'Va bene. ' : 'Non va bene. ';
     if (o.lo != null) {
       if (ok) return yes + 'Fa ' + show(o.value, k) + (n(o.lo) === n(o.hi) ? ', come deve.' : ' e può andare da ' + show(o.lo, k) + ' a ' + show(o.hi, k) + '.');
-      const low = n(o.value) < n(o.lo), lim = low ? o.lo : o.hi, gap = E.fmtNum(E.tidy(Math.abs(n(o.value) - n(lim)))) + (lim instanceof E.Day ? ' giorni' : k.unit ? ' ' + k.unit : '');
+      const low = n(o.value) < n(o.lo), lim = low ? o.lo : o.hi, gap = E.fmtNum(E.tidy(Math.abs(n(o.value) - n(lim)))) + (lim instanceof E.Day ? days(n(o.value) - n(lim)) : k.unit ? ' ' + k.unit : '');
       return yes + 'Fa ' + show(o.value, k) + ': ' + gap + (low ? ' in meno' : ' in più') + (n(o.lo) === n(o.hi) ? ' di quanto deve.' : low ? ' del minimo.' : ' del massimo.');
     }
     if (typeof o.value === 'boolean') return ok ? 'Va bene. La condizione è rispettata.' : 'Non va bene. La condizione non è rispettata.';
@@ -538,14 +575,14 @@
     return h('div', { class: 'detail' }, k.kind === 'match' ? matchDetail(k, o) : [h('p', { class: 'verdict' + (o.err ? ' bad' : '') }, o.s === 'wait' ? o.why : verdict(k, o)),
       h('dl', {}, facts(k, o).map(([a, b, c]) => [h('dt', {}, a), h('dd', { class: c }, b)])), o.diff != null && bar(o, k),
       o.uses.length > 0 && h('div', { class: 'uses' }, h('h3', {}, 'Dati usati'), o.uses.map(u => h('div', {}, h('span', {}, u.x.group + ' › ' + (u.x.name || 'senza nome')), h('span', {}, usedValue(u)))))],
-      h('div', { class: 'row' }, btn('Modifica', () => edit(k)), ico('↑', 'Sposta su', () => move(cur.calcs, k, -1)), ico('↓', 'Sposta giù', () => move(cur.calcs, k, 1)),
+      h('div', { class: 'row' }, btn('Modifica', () => edit(k)), ico('↑', 'Sposta su', () => move(cur.calcs, k, -1), cur.calcs[0] === k), ico('↓', 'Sposta giù', () => move(cur.calcs, k, 1), cur.calcs[cur.calcs.length - 1] === k),
         btn('Duplica', () => { const n = E.reid(k); n.name = k.name + ' (copia)'; cur.calcs.splice(cur.calcs.indexOf(k) + 1, 0, n); open = n.id; save(); refresh(); }),
         btn('Elimina', () => undoable('Calcolo eliminato', () => { cur.calcs = cur.calcs.filter(x => x !== k); }), 'bad push')));
   }
 
   // ---------- Modifica di un calcolo ----------
   function edit(k, kind) {
-    if (draft && !confirmDraft()) return;
+    if (!canLeave()) return;
     const ix = E.index(cur);
     if (k ? k.kind === 'match' : kind === 'match') draft = k ? JSON.parse(JSON.stringify(k)) : { id: E.uid(), isNew: true, kind: 'match', name: '', source: '', sourceCol: '', targets: [], need: 'all', strict: false, tolMinus: '', tolPlus: '', tolUnit: 'abs' };
     else draft = k ? Object.assign({}, k, { formula: E.toDisplay(k.formula, ix), expected: E.toDisplay(k.expected, ix) })
@@ -553,8 +590,9 @@
     draft.start = JSON.stringify(draft); render(); if (!k) $('.calcs').scrollTop = 0;
     $('.calcform .inp').focus(); $('.calcform').scrollIntoView({ block: 'nearest' });
   }
-  function confirmDraft() {
-    if (draft.start === JSON.stringify(Object.assign({}, draft, { start: undefined }))) return true;
+  const touched = d => d.start !== JSON.stringify(Object.assign({}, d, { start: undefined }));
+  function canLeave() {
+    if (!draft || !touched(draft)) return true;
     toast('Hai un calcolo aperto: prima salvalo o annullalo'); $('.calcform').scrollIntoView({ block: 'nearest' }); return false;
   }
   function compiled() {
@@ -595,18 +633,22 @@
     el.replaceChildren(h('div', { class: 'row' }, (o.value == null ? o.why : 'Adesso fa ' + V(o.value, k.decimals === '' ? null : +k.decimals, typeof o.value === 'number' ? k.unit : '')), h('span', { class: 'push' }, stamp(o.s))),
       o.value != null && o.s === 'wait' ? o.why : o.lo != null ? E.fmtVal(o.lo) === E.fmtVal(o.hi) ? 'Deve fare ' + show(o.lo, k) : 'Va bene da ' + show(o.lo, k) + ' a ' + show(o.hi, k) : '');
   }
-  const cancelDraft = () => { draft = null; $('.calcform').remove(); refresh(); };
+  const closeDraft = () => { draft = null; $('.calcform').remove(); refresh(); };
+  function cancelDraft() {
+    const d = draft, c = cur, lost = touched(d); closeDraft();
+    if (lost) toast('Calcolo non salvato', () => { if (cur === c && !draft) { draft = d; render(); $('.calcform').scrollIntoView({ block: 'nearest' }); } });
+  }
   function submitDraft(e, el) {
     e.preventDefault(); const k = compiled(), bad = problem(k);
     if (bad) { if (el[bad[0]]) el[bad[0]].focus(); return toast(bad[1]); }
-    k.name = k.name.trim(); ['tolMinus', 'tolPlus'].forEach(f => { k[f] = k[f].trim(); });
+    hideToast(); k.name = k.name.trim(); ['tolMinus', 'tolPlus'].forEach(f => { k[f] = k[f].trim(); });
     const i = cur.calcs.findIndex(x => x.id === k.id); if (i < 0) cur.calcs.push(k); else cur.calcs[i] = k;
-    open = k.id; save(); flush(); cancelDraft(); const b = $('[data-calc="' + k.id + '"]>button'); b.focus(); b.parentElement.scrollIntoView({ block: 'nearest' });
+    open = k.id; save(); flush(); closeDraft(); const b = $('[data-calc="' + k.id + '"]>button'); b.focus(); b.parentElement.scrollIntoView({ block: 'nearest' });
   }
   const formShell = (el, ...kids) => h('form', { class: 'form calcform', onsubmit: e => submitDraft(e, el), onkeydown: e => { if (e.key === 'Escape') cancelDraft(); } }, ...kids,
     h('div', { class: 'row' }, h('button', { class: 'btn main' }, 'Salva calcolo'), btn('Annulla', cancelDraft)));
   const tolFields = field => h('div', { class: 'cols' }, labeled('Tolleranza in meno', field('tolMinus', { placeholder: '0', inputmode: 'decimal' })), labeled('Tolleranza in più', field('tolPlus', { placeholder: '0', inputmode: 'decimal' })),
-    labeled('Tolleranza scritta', h('select', { class: 'inp', value: draft.tolUnit, onchange: e => { draft.tolUnit = e.target.value; preview(); } }, h('option', { value: 'abs' }, 'come numero'), h('option', { value: '%' }, 'in percentuale'))));
+    labeled('Tolleranza in', h('select', { class: 'inp', value: draft.tolUnit, onchange: e => { draft.tolUnit = e.target.value; preview(); } }, h('option', { value: 'abs' }, 'numero'), h('option', { value: '%' }, '%'))));
   function matchForm() {
     const el = {}, all = E.index(cur).all.filter(x => x.kind === 'field' && E.canMatch(x.f)).sort((a, b) => (b.f.type === 'list') - (a.f.type === 'list'));
     const label = x => (x.name.trim() ? x.name + ' (' + x.group + ')' : 'Casella senza nome (' + x.group + ')');
@@ -618,7 +660,7 @@
     el.sourceCol = cols.length ? h('select', { class: 'inp', id: 'm-col', value: draft.sourceCol, onchange: e => { draft.sourceCol = e.target.value; draft.targets.forEach(t => { if (!draft.sourceCol) t.col = ''; }); redo('m-col'); } },
       h('option', { value: '' }, 'No, basta che il lotto ci sia'), cols.map(k => h('option', { value: k.id }, k.name || 'Valore senza nome'))) : null;
     const others = all.filter(x => x.id !== draft.source);
-    return formShell(el, labeled('Nome del calcolo', field('name', { placeholder: 'Per esempio: Lotti del DDT in produzione' })),
+    return formShell(el, labeled('Nome del calcolo', field('name', { placeholder: 'Per esempio: Lotti in produzione' })),
       labeled('Quali lotti cerchi?', el.source),
       el.sourceCol && labeled('Vuoi confrontare anche un valore?', el.sourceCol),
       draft.source && h('div', { class: 'lab2' }, 'Dove devono esserci?', h('div', { class: 'pick' }, others.length ? others.map(x => {
@@ -676,7 +718,7 @@
       labeled('Nome del calcolo', field('name', { placeholder: 'Per esempio: Bilancio di massa' })),
       labeled('Conto da fare', field('formula', { placeholder: '[Casella A] + [Casella B]' })),
       h('div', { class: 'tool' }, h('div', { class: 'ops' }, OPS.map(key), back(), clear()), fxBox),
-      h('div', { class: 'cols' }, labeled('Risultato atteso', field('expected', { placeholder: 'Quanto deve fare' })), labeled('Unità', field('unit', { placeholder: 'kg, %…' })), labeled('Decimali', field('decimals', { type: 'number', min: 0, max: 10, placeholder: 'Tutti' }))),
+      h('div', { class: 'cols' }, labeled('Risultato atteso', field('expected', { placeholder: 'Es. 100' })), labeled('Unità', field('unit', { placeholder: 'kg, %…' })), labeled('Decimali', field('decimals', { type: 'number', min: 0, max: 10, placeholder: 'Tutti' }))),
       tolFields(field),
       h('div', { id: 'prev', class: 'prev', 'aria-live': 'polite' }),
       h('details', { class: 'help' }, h('summary', {}, 'Esempi di conti'), h('table', {}, [
@@ -691,13 +733,13 @@
   const paperField = f => h('div', {}, (f.name || 'Casella') + ': ', f.type === 'list' && E.keysOf(f).length ? listPaper(f) : h('b', {}, val(f) || '______'));
   function print(c) {
     const r = E.evaluate(c), s = db.set;
-    $('#print').replaceChildren(
-      h('header', {}, s.logo && h('img', { src: s.logo, alt: '' }), h('div', {}, h('h1', {}, c.name), (s.company ? s.company + ', ' : '') + 'stampato il ' + fmtDate(new Date().toISOString())), h('strong', { class: r.final }, c.calcs.length ? word(r.final, true) : '')),
+    $('#print').replaceChildren(...[
+      h('header', {}, s.logo && h('img', { src: s.logo, alt: '' }), h('div', {}, h('h1', {}, c.name.trim() || 'Senza nome'), (s.company ? s.company + ', ' : '') + 'stampato il ' + fmtDate(new Date().toISOString())), h('strong', { class: r.final }, c.calcs.length ? word(r.final, true) : '')),
       c.general && c.general.fields.length > 0 && h('div', { class: 'gen' }, h('h2', {}, E.GENERAL), c.general.fields.map(paperField)),
-      h('table', {}, h('thead', {}, h('tr', {}, ['', 'Punto', 'Dati'].map(t => h('th', {}, t)))), h('tbody', {}, c.points.map((p, i) => h('tr', {}, h('td', {}, p.done ? '☑' : '☐'), h('td', {}, p.title || 'Punto ' + (i + 1), infoText(p).map(t => h('div', { class: 'info' }, t))), h('td', {}, p.fields.map(paperField)))))),
+      h('table', { class: 'points' }, h('thead', {}, h('tr', {}, ['', 'Punto', 'Dati'].map(t => h('th', {}, t)))), h('tbody', {}, c.points.map((p, i) => h('tr', {}, h('td', {}, p.done ? '☑' : '☐'), h('td', {}, p.title.trim() || 'Punto ' + (i + 1), infoText(p).map(t => h('div', { class: 'info' }, t))), h('td', {}, p.fields.map(paperField)))))),
       c.calcs.length > 0 && h('h2', {}, 'Calcoli'),
       c.calcs.length > 0 && h('table', {}, h('thead', {}, h('tr', {}, ['Calcolo', 'Dettagli', 'Esito'].map(t => h('th', {}, t)))), h('tbody', {}, c.calcs.map(k => { const o = r.calcs[k.id]; return h('tr', {}, h('td', {}, k.name), h('td', {}, facts(k, o).map(([a, b]) => h('div', {}, a + ': ' + b)), o.s === 'wait' && o.why), h('td', { class: o.s }, word(o.s))); }))),
-      h('div', { class: 'sign' }, h('span', {}, 'Data'), h('span', {}, 'Firma')));
+      h('div', { class: 'sign' }, h('span', {}, 'Data'), h('span', {}, 'Firma'))].filter(Boolean));
     if (online) { // il riquadro online non può stampare: mostra il foglio
       const d = modal('Anteprima di stampa', h('div', { class: 'paper' }, [...$('#print').childNodes]), h('div', { class: 'row' }, h('span', {}, 'Nel programma per Windows da qui stampi o salvi in PDF.'), btn('Chiudi', () => d.close(), 'main push')));
       d.classList.add('wide'); d.scrollTop = 0; return;
@@ -723,15 +765,15 @@
   function csv0(c) {
     // In Excel la data resta una data e la settimana ha la sua colonna.
     const week = (t, v) => { const d = t === 'date' && E.dayFromISO(v); return d ? E.weekOf(d).w : ''; };
-    const r = E.evaluate(c), rows = [['Checklist', c.name], ['Esito finale', c.calcs.length ? word(r.final, true) : ''], [], ['Punto', 'Controllato', 'Casella', 'Dato', 'Unità', 'Settimana']];
+    const r = E.evaluate(c), rows = [['Checklist', c.name.trim() || 'Senza nome'], ['Esito finale', c.calcs.length ? word(r.final, true) : ''], [], ['Punto', 'Controllato', 'Casella', 'Dato', 'Unità', 'Settimana']];
     const ticked = p => (c.general && p.id === c.general.id ? '' : p.done ? 'Sì' : 'No');
-    E.holders(c).filter(p => p.fields.length || ticked(p)).forEach(p => (p.fields.length ? p.fields : [null]).forEach(f => f && f.type === 'list' ? E.keysOf(f).forEach(r => {
+    E.holders(c).filter(p => p.fields.length || ticked(p)).forEach(p => (p.fields.length ? p.fields : [null]).forEach(f => f && f.type === 'list' && E.keysOf(f).length ? E.keysOf(f).forEach(r => {
       const start = [p.title, ticked(p)];
-      rows.push([...start, f.name + ', ' + f.keyLabel, r.key, '']);
-      f.columns.forEach((k, n) => { const v = f.rows[r.i].vals[n]; rows.push([...start, f.name + ', ' + k.name + ' di ' + r.key, k.type === 'number' ? v : k.type === 'date' ? E.fmtVal(E.dayFromISO(v)) : v, k.unit, week(k.type, v)]); });
-    }) : rows.push([p.title, ticked(p), f ? f.name : '', f ? (f.type === 'number' ? f.value : f.type === 'date' ? E.fmtVal(E.dayFromISO(f.value)) : val(f)) : '', f ? f.unit : '', f ? week(f.type, f.value) : ''])));
+      rows.push([...start, (f.name || 'Casella') + ', ' + f.keyLabel, r.key, '']);
+      f.columns.forEach((k, n) => { const v = f.rows[r.i].vals[n]; rows.push([...start, (f.name || 'Casella') + ', ' + (k.name || 'Valore') + ' di ' + r.key, k.type === 'number' ? v : k.type === 'date' ? E.fmtVal(E.dayFromISO(v)) : v, k.unit, week(k.type, v)]); });
+    }) : rows.push([p.title, ticked(p), f ? f.name || 'Casella' : '', f ? (f.type === 'number' ? f.value : f.type === 'date' ? E.fmtVal(E.dayFromISO(f.value)) : val(f)) : '', f ? f.unit : '', f ? week(f.type, f.value) : ''])));
     if (c.points.some(hasInfo)) rows.push([], ['Punto', 'Informazione', 'Testo']);
-    c.points.filter(hasInfo).forEach(p => { const t = p.title || 'Punto ' + (c.points.indexOf(p) + 1); p.info.rows.filter(r => r.value.trim()).forEach(r => rows.push([t, r.name, r.value])); if (p.info.note.trim()) rows.push([t, 'Note', p.info.note.trim()]); });
+    c.points.filter(hasInfo).forEach(p => { const t = p.title.trim() || 'Punto ' + (c.points.indexOf(p) + 1); p.info.rows.filter(r => r.value.trim()).forEach(r => rows.push([t, r.name, r.value])); if (p.info.note.trim()) rows.push([t, 'Note', p.info.note.trim()]); });
     rows.push([], ['Calcolo', 'Risultato', 'Atteso', 'Minimo accettato', 'Massimo accettato', 'Unità', 'Esito']);
     const n = v => (typeof v === 'number' ? String(E.tidy(v)).replace('.', ',') : E.fmtVal(v));
     c.calcs.forEach(k => { const o = r.calcs[k.id]; if (k.kind === 'match') { rows.push([k.name, o.rows ? summary(k, o) : o.why, '', '', '', '', word(o.s)]); return; } rows.push([k.name, n(o.value), n(o.expected), n(o.lo), n(o.hi), k.unit, word(o.s)]); });
@@ -751,9 +793,8 @@
       } catch (e) { return toast(e instanceof E.FErr ? e.message : 'Questo file non è una checklist salvata da qui'); }
       list.forEach(c => { c.created = c.created || new Date().toISOString(); db.checklists.push(c); save(c); });
       configs.forEach(c => { c.name = freeName(c.name); c.created = new Date().toISOString(); db.configs.push(c); save(c, 'configs'); });
-      const one = list.concat(configs); render();
+      const one = list.concat(configs); render(); if (style) askStyle(style);
       if (one.length) toast(one.length === 1 ? (configs.length ? 'Configurazione aggiunta: ' : 'Aggiunta: ') + one[0].name : 'Ho aggiunto: ' + [list.length && list.length + ' checklist', configs.length && many(configs.length, 'configurazione', 'configurazioni')].filter(Boolean).join(' e '));
-      if (style) askStyle(style);
     });
   }
 
@@ -774,7 +815,7 @@
   }
   function settings() {
     const s = db.set, upd = (k, v) => { s[k] = v; saveSet(); render(); };
-    const text = (k, ph) => h('input', { class: 'inp', value: s[k], placeholder: ph || '', onchange: e => upd(k, e.target.value.trim() || DEFAULTS[k]) });
+    const text = (k, ph) => h('input', { class: 'inp', value: s[k], placeholder: ph || '', onchange: e => { upd(k, e.target.value.trim() || DEFAULTS[k]); e.target.value = s[k]; } });
     const logo = h('span', {}), drawLogo = () => logo.replaceChildren(s.logo ? btn('Togli il logo', () => { upd('logo', ''); drawLogo(); }) : btn('Scegli un\'immagine', () => pick('image/png,image/jpeg', async f => {
       try {
         const u = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
@@ -788,7 +829,7 @@
     const d = modal('Impostazioni', h('div', { class: 'form' },
       labeled('Nome dell\'azienda', text('company', 'Si vede in alto e sui fogli stampati')), h('div', { class: 'lab2' }, 'Logo', logo),
       h('div', { class: 'cols' }, labeled('Colore', h('input', { class: 'inp', type: 'color', value: s.accent, style: 'height:2.4rem', onchange: e => upd('accent', e.target.value) })),
-        labeled('Tema', h('select', { class: 'inp', value: s.theme, onchange: e => upd('theme', e.target.value) }, [['auto', 'Come Windows'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, t]) => h('option', { value: v }, t)))),
+        labeled('Tema', h('select', { class: 'inp', value: s.theme, onchange: e => upd('theme', e.target.value) }, [['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, t]) => h('option', { value: v }, t)))),
         labeled('Dimensione testo', h('select', { class: 'inp', value: s.zoom, onchange: e => upd('zoom', e.target.value) }, [['0.9', 'Piccola'], ['1', 'Normale'], ['1.15', 'Grande'], ['1.3', 'Molto grande']].map(([v, t]) => h('option', { value: v }, t))))),
       labeled('Come vuoi vedere le date?', h('select', { class: 'inp', value: s.dates, onchange: e => upd('dates', e.target.value) }, [['both', 'Data e numero della settimana'], ['date', 'Solo data'], ['week', 'Solo numero della settimana']].map(([v, t]) => h('option', { value: v }, t)))),
       h('div', { class: 'cols' }, labeled('Se va bene scrivi', text('pos')), labeled('Se non va bene scrivi', text('neg')), labeled('Se mancano dati scrivi', text('wait'))),
@@ -836,7 +877,7 @@
         () => table(['Lotti nel DDT', 'Registro', 'Produzione'], [['L2451', '✓ Presente', '✓ Presente'], ['L2452', '✓ Presente', '✕ Manca'], ['L2453', '✓ Presente', '✓ Presente']])],
       ['Guarda l\'esito', '"' + db.set.wait + '" vuol dire che manca qualche dato. Tocca un calcolo per capire il perché. Per rivedere questa guida premi "?" in alto.',
         () => h('div', { class: 'rows' }, row('Peso netto', 'pos'), row('Lotti in produzione', 'neg'), row('Temperatura', 'wait'))],
-      ['Riusala quando vuoi', 'Premi "⋯" in alto e poi "Salva come configurazione": tiene punti e calcoli, senza i dati. Puoi anche esportarla in un file e importarla su un altro PC.',
+      ['Riusala quando vuoi', 'Per ricominciare premi "Togli spunte e dati". Per tenere punti e calcoli da parte premi "⋯" in alto e poi "Salva come configurazione": la puoi anche portare su un altro PC.',
         () => h('div', { class: 'rows' }, ['Salva come configurazione', 'Esporta la configurazione, senza dati', 'Importa'].map(t => h('div', {}, h('b', {}, t))))]
     ];
     let i = 0;
@@ -856,7 +897,7 @@
     const o = await (await call('GET', '/api/state')).json(); let broken = o.unreadable.length;
     db.dir = o.dir; if (/^\d+\.\d+\.\d+$/.test(o.version)) version = o.version;
     Object.assign(db.set, o.settings.find(x => x.id === 'app'));
-    if (!/^#[0-9a-f]{6}$/i.test(db.set.accent)) db.set.accent = DEFAULTS.accent;
+    const good = readStyle(db.set) || {}; STYLE.forEach(k => { if (!(k in good)) db.set[k] = DEFAULTS[k]; });
     o.checklists.forEach(c => { try { db.checklists.push(E.normalize(c)); } catch (e) { broken++; } });
     (o.configs || []).forEach(c => { try { db.configs.push(E.normalize(c)); } catch (e) { broken++; } });
     // Si parte da vuoto. Dall'anteprima online va tolto anche l'esempio della prima versione.
@@ -864,9 +905,9 @@
     if (!db.set.started) { db.set.started = true; if (!db.checklists.length) { const c = { id: E.uid(), name: 'Nuova checklist', created: new Date().toISOString(), points: [], calcs: [] }; db.checklists.push(c); save(c); db.set.last = c.id; } saveSet(); }
     cur = db.checklists.find(c => c.id === db.set.last) || null; render();
     if (!db.set.guide) guide();
-    if (broken) toast(broken + ' file rovinati, non riesco ad aprirli. Sono in ' + db.dir);
+    if (broken) toast(broken + ' file rovinati, non riesco ad aprirli. Sono in ' + db.dir, null, 15000);
     if (online) return;
-    if (db.set.seen !== version) { if (db.set.seen) toast('Programma aggiornato alla versione ' + version); db.set.seen = version; saveSet(); }
+    if (db.set.seen !== version) { if (db.set.seen && !broken) toast('Programma aggiornato alla versione ' + version); db.set.seen = version; saveSet(); }
     new EventSource('/api/alive?t=' + encodeURIComponent(token));
     setTimeout(() => askUpdate(), 8000); upT = setInterval(() => askUpdate(), 60000);
   }

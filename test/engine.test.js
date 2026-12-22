@@ -131,3 +131,8 @@ test('dati generali: calcoli, nomi, copia e importazione', () => {
   assert.ok(!('general' in E.normalize({ points: [], calcs: [], general: { id: 'g', fields: [] } })));
   c.general.fields[0].value = 'abc'; const w = E.evaluate(c); assert.ok(w.fields.b); assert.equal(w.calcs.k.s, 'wait');
 });
+
+test('date con anno incompleto e nomi fatti di soli spazi', () => {
+  assert.equal(E.dayFromISO('0026-12-22'), null); assert.ok(E.dayFromISO('2026-12-22'));
+  assert.equal(E.holders({ points: [{ id: 'p', title: '  ', fields: [] }] })[0].title, 'Punto 1');
+});

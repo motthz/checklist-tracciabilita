@@ -32,7 +32,7 @@
     if (!m) return null;
     const t = Date.UTC(+m[1], m[2] - 1, +m[3]);
     const d = new Date(t);
-    if (d.getUTCMonth() !== m[2] - 1) return null;
+    if (d.getUTCMonth() !== m[2] - 1 || m[1] < 1000) return null;
     return new Day(Math.round(t / 864e5));
   }
   function isoFromDay(d) { return new Date(d.n * 864e5).toISOString().slice(0, 10); }
@@ -126,7 +126,8 @@
           if (!isOp(')')) { args.push(expr()); while (isOp(';')) { p++; args.push(expr()); } }
           eat(')');
           const [, min, max] = FN[t.v];
-          if (args.length < min || args.length > max) throw new FErr(t.v + ': ci sono troppi valori, o troppo pochi');
+          if (args.length < min) throw new FErr(args.length ? t.v + ': manca un valore, separalo con ;' : t.v + ': scrivi i valori tra le parentesi');
+          if (args.length > max) throw new FErr(t.v + ': ci sono troppi valori');
           return { k: 'fn', f: t.v, args };
         }
         if (t.v in CONST) return { k: 'lit', v: CONST[t.v] };
@@ -290,7 +291,7 @@
   // Un calcolo di tipo "match" cerca i lotti di `source` nelle caselle `targets: [{ field, col }]`.
   const CALCS = 'Calcoli', GENERAL = 'Dati generali';
   // Dati generali e punti insieme: tutto ciò che contiene caselle
-  const holders = c => (c.general ? [Object.assign({ title: GENERAL }, c.general)] : []).concat(c.points.map((p, i) => Object.assign({}, p, { title: p.title || 'Punto ' + (i + 1) })));
+  const holders = c => (c.general ? [Object.assign({ title: GENERAL }, c.general)] : []).concat(c.points.map((p, i) => Object.assign({}, p, { title: p.title.trim() || 'Punto ' + (i + 1) })));
   function index(c) {
     const all = [];
     holders(c).forEach(p => p.fields.forEach(f => {
