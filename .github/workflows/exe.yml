@@ -1,0 +1,63 @@
+# A ogni modifica: prove. A ogni release pubblicata: prove, creazione dell'exe e aggiunta alla release.
+name: exe
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  crea:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Versione
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$TAG" ] && ! echo "$TAG" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Il tag della release deve essere tipo v1.8.0, non '$TAG'"; exit 1
+          fi
+          echo "VERSIONE=${TAG#v}" >> "$GITHUB_ENV"
+      - run: go vet . && go test .
+      - run: node --test test/engine.test.js
+      - run: sh build.sh "$VERSIONE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: ChecklistTracciabilita.exe
+  prova-windows:
+    needs: crea
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+      - run: ./test/windows.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: schermata
+          path: schermata.png
+          if-no-files-found: ignore
+  pubblica:
+    if: github.event_name == 'release'
+    needs: prova-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+      - run: gh release upload "$TAG" ChecklistTracciabilita.exe --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
