@@ -55,6 +55,7 @@ h1,h2,h3{font-family:var(--head);font-weight:600;margin:0;line-height:1.2}
 .point{display:grid;grid-template-columns:1.6rem minmax(9rem,13rem) minmax(0,1fr) auto;gap:.8rem;align-items:start;padding:1.1rem 1.25rem;border-top:1px solid var(--line)}
 .point input[type=checkbox]{width:1.3rem;height:1.3rem;margin:.3rem 0 0;accent-color:var(--accent);cursor:pointer}
 .point textarea{resize:none;overflow:hidden;font-weight:600;font-size:1.05rem;line-height:1.35;field-sizing:content}
+.general{display:grid;grid-template-columns:15.3rem minmax(0,1fr);gap:.8rem;align-items:start;padding:1rem 1.25rem;border-top:1px solid var(--line);background:var(--soft)}.general b{display:block;font-size:1.05rem;padding-top:.25rem}.general small{color:var(--dim);font-size:.88rem}
 .side{display:flex;margin:0 -.5rem 0 -.5rem}.side .ico{min-width:1.55rem;padding:0}.closed .chev svg{transform:rotate(180deg)}
 .inforows{display:grid;gap:.4rem}.inforows>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;gap:.4rem;align-items:center}.inforows .inp{color:var(--ink);font-size:1rem}.form textarea.inp{resize:vertical;height:auto}
 .gist{display:none;border:0;background:none;text-align:left;color:var(--dim);cursor:pointer;padding:.3rem 0;justify-self:start}.gist:hover{text-decoration:underline}
@@ -151,7 +152,7 @@ dialog .row{margin-top:1rem}
 #toast:empty{display:none}
 #print{display:none}
 
-.mid .point{grid-template-columns:1.6rem minmax(0,1fr) auto}.mid .point .boxes,.mid .point .gist{grid-column:2/-1;grid-row:2}
+.mid .point{grid-template-columns:1.6rem minmax(0,1fr) auto}.mid .general{grid-template-columns:minmax(0,1fr)}.mid .point .boxes,.mid .point .gist{grid-column:2/-1;grid-row:2}
 .narrow .work{display:block;overflow:auto}.narrow .pane{overflow:visible;margin-bottom:1rem}.narrow .scroll{overflow:visible}
 
 .box.list{width:auto;max-width:100%}
@@ -202,6 +203,7 @@ dialog .row{margin-top:1rem}
 .paper header img{max-height:48px;max-width:160px}
 .paper header div{flex:1}.paper h1{font-size:1.5em}.paper h2{font-size:1.2em;margin:16px 0 6px}
 .paper table{width:100%;border-collapse:collapse}.paper th,.paper td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:break-word}.paper td:last-child.pos,.paper td:last-child.neg{white-space:nowrap}
+.paper .gen{margin-bottom:12px}.paper .gen h2{margin-top:0}
 .paper .info{font-size:.92em;white-space:pre-line}
 .paper tr{break-inside:avoid}.paper .pos{color:var(--pos);font-weight:700}.paper .neg{color:var(--neg);font-weight:700}
 .paper .sign{margin-top:32px;display:flex;gap:40px}.paper .sign span{flex:1;border-top:1px solid #000;padding-top:4px}

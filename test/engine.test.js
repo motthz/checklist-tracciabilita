@@ -119,3 +119,15 @@ test('funzioni scientifiche', () => {
   const q = go((c, x, k) => { x.temp.value = '90'; Object.assign(k[1], { formula: 'SEN({temp})', expected: '1', tolMinus: '0', tolPlus: '0', angle: 'rad' }); }); assert.equal(q.calcs.k2.s, 'neg');
   const small = go((c, x, k) => { Object.assign(k[1], { formula: '2E-8', expected: '1E-8', tolMinus: '0', tolPlus: '0' }); }); assert.equal(small.calcs.k2.s, 'neg');
 });
+
+test('dati generali: calcoli, nomi, copia e importazione', () => {
+  const F = (id, name, type, value) => ({ id, name, type, unit: '', value, options: [] });
+  const c = { id: 'c', name: 'x', points: [{ id: 'p', title: 'Pesatura', done: false, fields: [F('a', 'Peso', 'number', '10'), F('d', 'Data', 'date', '2026-12-22')] }],
+    general: { id: 'g', fields: [F('b', 'Peso', 'number', '4'), F('e', 'Scadenza', 'date', '2026-12-31')] },
+    calcs: [{ id: 'k', name: 'k', formula: '{a} + {b}', expected: '14', tolMinus: '', tolPlus: '', tolUnit: 'abs' }, { id: 'j', name: 'j', formula: '{e} - {d}', expected: '9', tolMinus: '', tolPlus: '', tolUnit: 'abs' }] };
+  const r = E.evaluate(c); assert.equal(r.calcs.k.s, 'pos'); assert.equal(r.calcs.j.s, 'pos');
+  assert.equal(E.toDisplay('{b}', E.index(c)), '[Dati generali > Peso]'); assert.equal(E.fromDisplay('[Dati generali > Peso]', E.index(c)), '{b}');
+  const n = E.normalize(E.reid(E.normalize(c))); assert.equal(E.evaluate(n).final, 'pos'); assert.notEqual(n.general.fields[0].id, 'b');
+  assert.ok(!('general' in E.normalize({ points: [], calcs: [], general: { id: 'g', fields: [] } })));
+  c.general.fields[0].value = 'abc'; const w = E.evaluate(c); assert.ok(w.fields.b); assert.equal(w.calcs.k.s, 'wait');
+});

@@ -1,6 +1,6 @@
 # Checklist Tracciabilità
 
-Programma per Windows 10 e 11 per controllare la tracciabilità: a sinistra i punti da controllare con i loro dati, a destra i calcoli che dicono subito se i conti tornano. Creato da Stefano Motta.
+Programma per Windows 10 e 11 per controllare la tracciabilità: a sinistra i punti da controllare con i loro dati, a destra i calcoli che dicono subito se i conti tornano. In alto i dati generali, che valgono per tutta la tracciabilità. Creato da Stefano Motta.
 
 ## Scaricarlo
 
@@ -19,7 +19,7 @@ In `%APPDATA%\ChecklistTracciabilita`. Se accanto al programma c'è una cartella
 ## Fare una nuova versione
 
 1. Carica le modifiche sul ramo `main`.
-2. Apri [Nuova release](https://github.com/motthz/checklist-tracciabilita/releases/new), crea un tag con un numero più alto, tipo `v1.9.0`, e premi "Publish release".
+2. Apri [Nuova release](https://github.com/motthz/checklist-tracciabilita/releases/new), crea un tag con un numero più alto, tipo `v2.0.0`, e premi "Publish release".
 3. In qualche minuto GitHub fa le prove, crea l'exe e lo aggiunge alla release. Da lì i programmi già in uso si aggiornano da soli.
 
 Se una prova fallisce, l'exe non viene aggiunto e nessuno riceve l'aggiornamento: il motivo è nella scheda "Actions".

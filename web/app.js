@@ -161,7 +161,7 @@
   const word = (s, whole) => (s === 'pos' ? db.set.pos : s === 'neg' ? db.set.neg : whole ? 'Incompleto' : db.set.wait);
   const stamp = (s, whole) => h('span', { class: 'stamp ' + s }, { pos: '✓', neg: '✕', wait: '–' }[s], ' ', word(s, whole));
 
-  let version = '1.8.0'; // nell'exe la sostituisce quella della release
+  let version = '1.9.0'; // nell'exe la sostituisce quella della release
   const credits = () => 'Creato da Stefano Motta, versione ' + version;
 
   // ---------- Elenco ----------
@@ -171,7 +171,8 @@
   // Stessi punti, caselle e calcoli, senza dati
   function emptied(c) {
     const n = E.reid(c);
-    n.points.forEach(p => { p.done = p.closed = false; if (p.info) p.info = { rows: p.info.rows.filter(r => r.name).map(r => ({ name: r.name, value: '' })), note: '' }; p.fields.forEach(f => { f.value = ''; if (f.type === 'list') f.rows = [emptyRow(f)]; }); });
+    n.points.forEach(p => { p.done = p.closed = false; if (p.info) p.info = { rows: p.info.rows.filter(r => r.name).map(r => ({ name: r.name, value: '' })), note: '' }; });
+    n.points.concat(n.general || []).forEach(p => p.fields.forEach(f => { f.value = ''; if (f.type === 'list') f.rows = [emptyRow(f)]; }));
     return n;
   }
   function blankCopy(c) {
@@ -233,7 +234,7 @@
     const body = h('div', {});
     const fill = () => {
       const q = query.trim().toLowerCase();
-      const l = db.checklists.filter(c => !q || JSON.stringify([c.name, c.points.map(p => [p.title, p.info ? [p.info.rows.map(r => r.value), p.info.note] : '', p.fields.map(f => [f.value, f.rows])])]).toLowerCase().includes(q)).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+      const l = db.checklists.filter(c => !q || JSON.stringify([c.name, c.general ? c.general.fields.map(f => [f.value, f.rows]) : '', c.points.map(p => [p.title, p.info ? [p.info.rows.map(r => r.value), p.info.note] : '', p.fields.map(f => [f.value, f.rows])])]).toLowerCase().includes(q)).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
       body.replaceChildren(...(l.length ? l.map(c => h('div', { class: 'item' },
         h('button', { type: 'button', class: 'open', onclick: () => openList(c) }, h('b', {}, c.name || 'Senza nome'), h('small', {}, 'Modificata il ' + fmtDate(c.updated))),
         c.calcs.length > 0 && stamp(E.evaluate(c).final, true), ico('⋯', 'Azioni per ' + c.name, e => listMenu(e.currentTarget, c))))
@@ -258,6 +259,13 @@
     const f = failed; if (f) { failed = ''; setFailed(f); } upBar();
     if (cur) { refresh(); $('.points').scrollTop = keep; $('.calcs').scrollTop = keepR; }
   }
+  // Dati validi per tutta la checklist, sopra i punti
+  function generalBox() {
+    const g = cur.general || (cur.general = { id: E.uid(), fields: [] });
+    return h('article', { class: 'general', 'aria-label': E.GENERAL }, h('div', {}, h('b', {}, E.GENERAL), h('small', {}, 'Valgono per tutta la tracciabilità')),
+      h('div', { class: 'boxes' }, g.fields.map(f => box(g, f)), addButton(g, 'Aggiungi una casella ai dati generali')));
+  }
+  const addButton = (p, label) => btn('+ Casella', e => actions(e.currentTarget, Object.entries(TYPES).map(([t, name]) => [name, () => addBox(p, t)])), 'add', { 'aria-label': label });
   function sheet() {
     return [
       h('div', { class: 'top' }, btn('‹ Le mie checklist', () => openList(null)), db.set.logo && h('img', { src: db.set.logo, alt: '' }),
@@ -265,7 +273,7 @@
         helpButton(), themeButton(), btn('Nuova checklist', startNew), btn('Stampa / PDF', () => print(cur)), ico('⋯', 'Altre azioni', e => listMenu(e.currentTarget, cur, true))),
       h('main', { class: 'work' },
         h('section', { class: 'pane', 'aria-label': 'Checklist' }, h('header', {}, h('h2', {}, 'Checklist'), h('span', { id: 'count' }), btn('Togli le spunte', () => undoable('Spunte tolte. I dati sono rimasti.', () => cur.points.forEach(p => { p.done = false; })), 'add', { id: 'uncheck' }), h('button', { type: 'button', class: 'btn add', id: 'fold', onclick: () => { const c = cur.points.some(p => !p.closed); cur.points.forEach(p => fold(p, c)); } })),
-          h('div', { class: 'scroll points' },
+          h('div', { class: 'scroll points' }, generalBox(),
             !cur.points.length && h('p', { class: 'empty' }, 'Cosa devi controllare? Aggiungi il primo punto, per esempio "Pesatura".'),
             cur.points.map(pointRow), h('div', { class: 'foot' }, btn('+ Aggiungi punto', addPoint, cur.points.length ? 'add' : 'add first')))),
         h('section', { class: 'pane', 'aria-label': 'Calcoli' }, h('header', {}, h('h2', {}, 'Calcoli'), btn('+ Nuovo calcolo', e => actions(e.currentTarget, [['Fai un conto', () => edit(null, 'formula')], ['Cerca i lotti in altri documenti', () => edit(null, 'match')]]), 'main')),
@@ -273,7 +281,7 @@
     ];
   }
   function undoable(msg, change) {
-    const c = cur, before = JSON.stringify({ points: c.points, calcs: c.calcs });
+    const c = cur, before = JSON.stringify({ points: c.points, calcs: c.calcs, general: c.general });
     change(); save(); render();
     toast(msg, () => { Object.assign(c, JSON.parse(before)); save(c); draft = null; render(); });
   }
@@ -328,7 +336,7 @@
       h('input', { type: 'checkbox', checked: p.done, 'aria-label': 'Punto ' + i + ' controllato', onchange: e => { p.done = e.target.checked; save(); refresh(); } }),
       h('textarea', { class: 'ghost', rows: 1, 'aria-label': 'Nome del punto ' + i, placeholder: 'Punto ' + i, value: p.title,
         onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }, oninput: e => { p.title = e.target.value.replace(/\n/g, ' '); save(); refresh(); } }),
-      h('div', { class: 'boxes' }, p.fields.map(f => box(p, f)), btn('+ Casella', e => actions(e.currentTarget, Object.entries(TYPES).map(([t, label]) => [label, () => addBox(p, t)])), 'add', { 'aria-label': 'Aggiungi casella al punto ' + i })),
+      h('div', { class: 'boxes' }, p.fields.map(f => box(p, f)), addButton(p, 'Aggiungi casella al punto ' + i)),
       h('button', { type: 'button', class: 'gist', onclick: () => fold(p, false) }),
       h('div', { class: 'side' }, h('button', { type: 'button', class: 'ico about', hidden: !hasInfo(p), title: 'Leggi le informazioni', 'aria-label': 'Leggi le informazioni sul punto ' + i, onclick: () => infoBox(p) }, svg('<circle cx="10" cy="10" r="8"/><path d="M10 9.2v4.6M10 6.2v.1"/>')), h('button', { type: 'button', class: 'ico chev', title: p.closed ? 'Apri questo punto' : 'Chiudi questo punto', 'aria-label': p.closed ? 'Apri questo punto' : 'Chiudi questo punto', 'aria-expanded': String(!p.closed), onclick: () => fold(p, !p.closed) }, svg('<path d="M5 12.5l5-5 5 5" stroke-linejoin="round"/>')),
         ico('⋯', 'Azioni per il punto ' + i, e => actions(e.currentTarget, [
@@ -388,7 +396,7 @@
         h('tbody', {}, f.rows.map((r, i) => h('tr', {}, cell(r, -1), f.columns.map((_, n) => cell(r, n)), h('td', {}, ico('×', 'Elimina riga ' + (i + 1), () => undoable('Riga eliminata', () => { f.rows = f.rows.filter(x => x !== r); })))))))),
       h('div', { class: 'row' }, btn('+ Riga', addRow, 'add', { 'aria-label': 'Aggiungi riga' }), btn('+ Valore', addCol, 'add', { 'aria-label': 'Aggiungi un valore da indicare per ogni lotto' }), h('span', { class: 'hint' }, 'Puoi incollare le righe da Excel')), h('div', { class: 'msg', hidden: true }));
   }
-  const nextData = el => { const a = [...document.querySelectorAll('.point:not(.closed) .data')], n = a[a.indexOf(el) + 1]; if (n) { n.focus(); if (n.select) n.select(); } };
+  const nextData = el => { const a = [...document.querySelectorAll('.data')].filter(i => !i.closest('.closed')), n = a[a.indexOf(el) + 1]; if (n) { n.focus(); if (n.select) n.select(); } };
   const nameInput = (f, go) => h('input', { class: 'ghost', placeholder: 'Dai un nome', 'aria-label': 'Nome della casella', title: f.name, value: f.name,
     oninput: e => { f.name = e.target.value; save(); refresh(); }, onkeydown: e => { if (e.key === 'Enter') go(); } });
   function box(p, f) {
@@ -440,7 +448,7 @@
     $('#final').replaceChildren(...(cur.calcs.length ? [h('b', {}, 'Esito finale'), stamp(result.final, true)] : [])); $('#final').title = 'Va bene solo se vanno bene tutti i calcoli';
     $('#count').textContent = cur.points.length ? result.done + ' di ' + cur.points.length + ' controllati' : ''; $('#uncheck').hidden = !result.done; foldAll();
     cur.points.forEach(p => $('.point[data-id="' + p.id + '"] .gist').replaceChildren(...gist(p)));
-    cur.points.forEach(p => p.fields.forEach(f => {
+    [cur.general].concat(cur.points).forEach(p => p.fields.forEach(f => {
       const el = $('[data-box="' + f.id + '"]'), err = result.fields[f.id], m = el.querySelector('.msg');
       if (f.type === 'list') el.querySelectorAll('[data-cell]').forEach(i => i.classList.toggle('wrong', !!result.cells[i.dataset.cell]));
       el.classList.toggle('err', !!err); m.hidden = !err;
@@ -449,7 +457,7 @@
     const pane = $('.calcs'), top = pane.scrollTop;
     if (draft && $('.form.calcform')) { preview(); cur.calcs.forEach(k => { const el = $('[data-calc="' + k.id + '"] .stamp'); if (el) el.replaceWith(stamp(result.calcs[k.id].s)); }); return; }
     pane.replaceChildren(...[draft && draft.isNew && form(),
-      !cur.calcs.length && !draft && h('p', { class: 'empty' }, cur.points.some(p => p.fields.length) ? 'Ora crea un calcolo: scegli i dati, scrivi quanto deve fare e vedi subito se torna.' : 'Qui vedrai se i conti tornano. Prima metti i dati a sinistra, poi crea un calcolo.'),
+      !cur.calcs.length && !draft && h('p', { class: 'empty' }, cur.general.fields.length || cur.points.some(p => p.fields.length) ? 'Ora crea un calcolo: scegli i dati, scrivi quanto deve fare e vedi subito se torna.' : 'Qui vedrai se i conti tornano. Prima metti i dati a sinistra, poi crea un calcolo.'),
       ...cur.calcs.map(calcRow)].filter(Boolean));
     pane.scrollTop = top; if (draft) preview();
   }
@@ -519,7 +527,7 @@
   // Porta alla casella da riempire o da correggere
   function goTo(x) {
     const all = [...document.querySelectorAll('[data-box="' + (x.list || x.f).id + '"] .data')], el = all.find(i => !i.value) || all[0];
-    if (el) { const p = cur.points.find(q => q.id === el.closest('.point').dataset.id); if (p.closed) fold(p, false); el.scrollIntoView({ block: 'center' }); el.focus(); }
+    if (el) { const a = el.closest('.point.closed'); if (a) fold(cur.points.find(q => q.id === a.dataset.id), false); el.scrollIntoView({ block: 'center' }); el.focus(); }
   }
   function usedValue(u) {
     const lost = u.err || u.v == null;
@@ -680,11 +688,13 @@
   // ---------- Stampa ed esportazione ----------
   const val = f => { try { return f.type === 'list' ? E.keysOf(f).map(r => r.key + f.columns.map((k, n) => { const v = val({ type: k.type, unit: k.unit, value: f.rows[r.i].vals[n] }); return v ? ', ' + (k.name || 'Valore') + ' ' + v : ''; }).join('')).join('; ') : f.type === 'number' ? f.value + (f.value && f.unit ? ' ' + f.unit : '') : f.type === 'date' ? V(E.dayFromISO(f.value)) : f.type === 'bool' ? { si: 'Sì', no: 'No' }[f.value] || '' : f.value; } catch (e) { return f.value; } };
   const listPaper = f => h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, f.keyLabel), f.columns.map(k => h('th', {}, k.name)))), h('tbody', {}, E.keysOf(f).map(r => h('tr', {}, h('td', {}, r.key), f.columns.map((k, n) => h('td', {}, val({ type: k.type, unit: k.unit, value: f.rows[r.i].vals[n] })))))));
+  const paperField = f => h('div', {}, (f.name || 'Casella') + ': ', f.type === 'list' && E.keysOf(f).length ? listPaper(f) : h('b', {}, val(f) || '______'));
   function print(c) {
     const r = E.evaluate(c), s = db.set;
     $('#print').replaceChildren(
       h('header', {}, s.logo && h('img', { src: s.logo, alt: '' }), h('div', {}, h('h1', {}, c.name), (s.company ? s.company + ', ' : '') + 'stampato il ' + fmtDate(new Date().toISOString())), h('strong', { class: r.final }, c.calcs.length ? word(r.final, true) : '')),
-      h('table', {}, h('thead', {}, h('tr', {}, ['', 'Punto', 'Dati'].map(t => h('th', {}, t)))), h('tbody', {}, c.points.map((p, i) => h('tr', {}, h('td', {}, p.done ? '☑' : '☐'), h('td', {}, p.title || 'Punto ' + (i + 1), infoText(p).map(t => h('div', { class: 'info' }, t))), h('td', {}, p.fields.map(f => h('div', {}, (f.name || 'Casella') + ': ', f.type === 'list' && E.keysOf(f).length ? listPaper(f) : h('b', {}, val(f) || '______')))))))),
+      c.general && c.general.fields.length > 0 && h('div', { class: 'gen' }, h('h2', {}, E.GENERAL), c.general.fields.map(paperField)),
+      h('table', {}, h('thead', {}, h('tr', {}, ['', 'Punto', 'Dati'].map(t => h('th', {}, t)))), h('tbody', {}, c.points.map((p, i) => h('tr', {}, h('td', {}, p.done ? '☑' : '☐'), h('td', {}, p.title || 'Punto ' + (i + 1), infoText(p).map(t => h('div', { class: 'info' }, t))), h('td', {}, p.fields.map(paperField)))))),
       c.calcs.length > 0 && h('h2', {}, 'Calcoli'),
       c.calcs.length > 0 && h('table', {}, h('thead', {}, h('tr', {}, ['Calcolo', 'Dettagli', 'Esito'].map(t => h('th', {}, t)))), h('tbody', {}, c.calcs.map(k => { const o = r.calcs[k.id]; return h('tr', {}, h('td', {}, k.name), h('td', {}, facts(k, o).map(([a, b]) => h('div', {}, a + ': ' + b)), o.s === 'wait' && o.why), h('td', { class: o.s }, word(o.s))); }))),
       h('div', { class: 'sign' }, h('span', {}, 'Data'), h('span', {}, 'Firma')));
@@ -714,11 +724,12 @@
     // In Excel la data resta una data e la settimana ha la sua colonna.
     const week = (t, v) => { const d = t === 'date' && E.dayFromISO(v); return d ? E.weekOf(d).w : ''; };
     const r = E.evaluate(c), rows = [['Checklist', c.name], ['Esito finale', c.calcs.length ? word(r.final, true) : ''], [], ['Punto', 'Controllato', 'Casella', 'Dato', 'Unità', 'Settimana']];
-    c.points.forEach((p, i) => (p.fields.length ? p.fields : [null]).forEach(f => f && f.type === 'list' ? E.keysOf(f).forEach(r => {
-      const start = [p.title || 'Punto ' + (i + 1), p.done ? 'Sì' : 'No'];
+    const ticked = p => (c.general && p.id === c.general.id ? '' : p.done ? 'Sì' : 'No');
+    E.holders(c).filter(p => p.fields.length || ticked(p)).forEach(p => (p.fields.length ? p.fields : [null]).forEach(f => f && f.type === 'list' ? E.keysOf(f).forEach(r => {
+      const start = [p.title, ticked(p)];
       rows.push([...start, f.name + ', ' + f.keyLabel, r.key, '']);
       f.columns.forEach((k, n) => { const v = f.rows[r.i].vals[n]; rows.push([...start, f.name + ', ' + k.name + ' di ' + r.key, k.type === 'number' ? v : k.type === 'date' ? E.fmtVal(E.dayFromISO(v)) : v, k.unit, week(k.type, v)]); });
-    }) : rows.push([p.title || 'Punto ' + (i + 1), p.done ? 'Sì' : 'No', f ? f.name : '', f ? (f.type === 'number' ? f.value : f.type === 'date' ? E.fmtVal(E.dayFromISO(f.value)) : val(f)) : '', f ? f.unit : '', f ? week(f.type, f.value) : ''])));
+    }) : rows.push([p.title, ticked(p), f ? f.name : '', f ? (f.type === 'number' ? f.value : f.type === 'date' ? E.fmtVal(E.dayFromISO(f.value)) : val(f)) : '', f ? f.unit : '', f ? week(f.type, f.value) : ''])));
     if (c.points.some(hasInfo)) rows.push([], ['Punto', 'Informazione', 'Testo']);
     c.points.filter(hasInfo).forEach(p => { const t = p.title || 'Punto ' + (c.points.indexOf(p) + 1); p.info.rows.filter(r => r.value.trim()).forEach(r => rows.push([t, r.name, r.value])); if (p.info.note.trim()) rows.push([t, 'Note', p.info.note.trim()]); });
     rows.push([], ['Calcolo', 'Risultato', 'Atteso', 'Minimo accettato', 'Massimo accettato', 'Unità', 'Esito']);
@@ -813,7 +824,7 @@
     const row = (name, s) => h('div', {}, h('b', {}, name), stamp(s));
     const table = (head, rows) => h('table', { class: 'found' }, h('tr', {}, head.map(x => h('th', {}, x))), rows.map(l => h('tr', {}, l.map(x => h('td', { class: /^✓/.test(x) ? 'yes' : /^✕/.test(x) ? 'no' : '' }, x)))));
     const steps = [
-      ['Funziona così', 'A sinistra scrivi i dati. A destra vedi se i conti tornano. Tutto si salva da solo.',
+      ['Funziona così', 'A sinistra scrivi i dati. A destra vedi se i conti tornano. In "Dati generali" metti quello che vale per tutta la tracciabilità. Tutto si salva da solo.',
         () => h('div', { class: 'split' }, h('div', {}, h('b', {}, 'Checklist'), h('i', {}, 'I tuoi dati')), h('div', {}, h('b', {}, 'Calcoli'), h('i', {}, 'Torna o non torna?')))],
       ['Scrivi i dati', 'Premi "+ Aggiungi punto" e scrivi cosa controlli. Poi premi "+ Casella", scegli cosa ci va dentro, dalle un nome e scrivi il dato. Con la freccia chiudi il punto. Con il tasto destro ci aggiungi informazioni.',
         () => h('div', { class: 'line' }, h('b', {}, 'Pesatura'), b('Peso lordo', '105,5', 'kg'), b('Tara', '5', 'kg'))],

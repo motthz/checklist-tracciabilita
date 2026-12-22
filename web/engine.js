@@ -285,13 +285,16 @@
 
   // ---------- Caselle e nomi ----------
   // Una checklist: { points: [{ id, title, done, fields: [{ id, name, type, unit, value }] }], calcs: [...] }
+  // general: { id, fields } sono i dati validi per tutta la checklist, fuori dai punti.
   // Una casella di tipo "list" ha in più: keyLabel, columns: [{ id, name, type, unit }], rows: [{ id, key, vals: [un testo per colonna] }]
   // Un calcolo di tipo "match" cerca i lotti di `source` nelle caselle `targets: [{ field, col }]`.
-  const CALCS = 'Calcoli';
+  const CALCS = 'Calcoli', GENERAL = 'Dati generali';
+  // Dati generali e punti insieme: tutto ciò che contiene caselle
+  const holders = c => (c.general ? [Object.assign({ title: GENERAL }, c.general)] : []).concat(c.points.map((p, i) => Object.assign({}, p, { title: p.title || 'Punto ' + (i + 1) })));
   function index(c) {
     const all = [];
-    c.points.forEach((p, i) => p.fields.forEach(f => {
-      const group = p.title || 'Punto ' + (i + 1);
+    holders(c).forEach(p => p.fields.forEach(f => {
+      const group = p.title;
       all.push({ id: f.id, name: f.name, f, kind: 'field', group, path: [group, f.name] });
       (f.type === 'list' ? f.columns : []).forEach((k, n) => all.push({ id: k.id, name: k.name, f: k, kind: 'col', n, list: f, group: group + ' › ' + (f.name || 'Elenco'), path: [group, f.name, k.name] }));
     }));
@@ -552,13 +555,14 @@
         targets: (k.targets || []).map(t => ({ field: s(t.field), col: s(t.col) })), need: k.need === 'any' ? 'any' : 'all', strict: !!k.strict }, tol);
       return Object.assign({ id: id(k.id), name: s(k.name), formula: s(k.formula), unit: s(k.unit), decimals: s(k.decimals), expected: s(k.expected) }, k.angle === 'rad' ? { angle: 'rad' } : {}, tol);
     };
-    return {
+    const general = o.general && Array.isArray(o.general.fields) && o.general.fields.length ? { general: { id: id(o.general.id), fields: o.general.fields.map(field) } } : {};
+    return Object.assign({
       id: id(o.id), name: s(o.name, 'Checklist'), created: s(o.created), updated: s(o.updated),
       points: o.points.map(p => Object.assign({ id: id(p.id), title: s(p.title), done: !!p.done, fields: (p.fields || []).map(field) }, p.closed ? { closed: true } : {}, info(p.info))),
       calcs: o.calcs.map(calc)
-    };
+    }, general);
   }
 
-  const api = { uid, parseNum, dayFromISO, todayISO, weekOf, tidy, usesAngles, fmtNum, fmtVal, round, parse, run, check, index, refsOf, labelFor, toDisplay, fromDisplay, evaluate, reid, normalize, keysOf, canMatch, FN, List, Day, FErr };
+  const api = { uid, parseNum, dayFromISO, todayISO, weekOf, tidy, usesAngles, fmtNum, fmtVal, round, parse, run, check, index, refsOf, labelFor, toDisplay, fromDisplay, evaluate, holders, GENERAL, reid, normalize, keysOf, canMatch, FN, List, Day, FErr };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
