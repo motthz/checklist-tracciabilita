@@ -31,6 +31,14 @@ jobs:
         with:
           name: exe
           path: ChecklistTracciabilita.exe
+      - name: Copia con un numero vecchio, per provare l'aggiornamento
+        if: github.event_name == 'release'
+        run: sh build.sh 0.0.1
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'release'
+        with:
+          name: vecchia
+          path: ChecklistTracciabilita.exe
   prova-windows:
     needs: crea
     runs-on: windows-latest
@@ -61,3 +69,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
+  prova-aggiornamento:
+    if: github.event_name == 'release'
+    needs: pubblica
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: nuova
+      - uses: actions/download-artifact@v4
+        with:
+          name: vecchia
+          path: vecchia
+      - run: ./test/aggiornamento.ps1
+        shell: pwsh
