@@ -32,10 +32,8 @@ jobs:
           name: exe
           path: ChecklistTracciabilita.exe
       - name: Copia con un numero vecchio, per provare l'aggiornamento
-        if: github.event_name == 'release'
         run: sh build.sh 0.0.1
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'release'
         with:
           name: vecchia
           path: ChecklistTracciabilita.exe
@@ -70,18 +68,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
   prova-aggiornamento:
-    if: github.event_name == 'release'
-    needs: pubblica
+    # Dopo una release la aspetta; sulle altre modifiche prova con l'ultima release esistente.
+    if: always() && needs.prova-windows.result == 'success' && needs.pubblica.result != 'failure' && github.event_name != 'pull_request'
+    needs: [prova-windows, pubblica]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: exe
-          path: nuova
-      - uses: actions/download-artifact@v4
-        with:
           name: vecchia
           path: vecchia
+      - run: gh release download --repo $env:GITHUB_REPOSITORY --pattern ChecklistTracciabilita.exe --dir nuova
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: ./test/aggiornamento.ps1
         shell: pwsh
